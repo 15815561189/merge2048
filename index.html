@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#DCCFAF">
+  <title>2048消消乐</title>
+  <style>
+/* ============================================================
+ * 2048消消乐 · style.css
+ * 主题（v1.2 定案）：卡其色浅色底 + 深棕文字，降低黑白对比、减轻眼疲劳
+ * 配色原则：同数字同色；跨色系区分；小数字淡亮 → 大数字暗深
+ * 布局：竖屏优先，棋盘 10×10 自适应，桌面居中限宽
+ * ============================================================ */
+
+/* 动画时长（v1.6）：由 game.js 按 ×1 / ×2 / ×3 倍速改写，CSS 只读不改 */
+:root {
+  --d-tile: 0.16s;
+  --d-skin: 0.2s;
+  --d-pop: 0.24s;
+  --d-shake: 0.3s;
+  --d-hint: 0.52s;
+  --d-float: 0.9s;
+  --d-chain: 0.65s;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  background: radial-gradient(120% 85% at 50% 0%, #E6DCC4 0%, #DACDAD 48%, #CBB994 100%);
+  color: #3E3527;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+
+#app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+/* ---------- 顶部 HUD ---------- */
+#hud {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+#hud-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  background: linear-gradient(120deg, #8A6416, #5A4110);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+#hud-ver { font-size: 11px; font-weight: 500; color: #8A7B5F; -webkit-text-fill-color: #8A7B5F; margin-left: 4px; }
+#hud-stats { display: flex; gap: 10px; flex: 1; justify-content: flex-end; }
+.stat { display: flex; flex-direction: column; align-items: center; min-width: 52px; }
+.stat label { font-size: 10px; color: #7A6B4E; letter-spacing: 2px; }
+.stat b { font-size: 16px; color: #3A3121; font-variant-numeric: tabular-nums; line-height: 1.2; }
+#btn-mute, #btn-restart, #btn-again {
+  background: #F1E8D2;
+  color: #4A3E28;
+  border: 1px solid #C9B996;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(120, 100, 60, 0.12);
+}
+#btn-mute:active, #btn-restart:active, #btn-again:active { transform: scale(0.96); }
+
+/* 右侧竖排：声音开关在上，动画倍速在下（v1.6） */
+#hud-right { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: none; }
+#hud-speed { display: flex; gap: 3px; }
+#hud-speed button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: #6E5F42;
+  background: #EDE3CB;
+  border: 1px solid #C9B996;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+#hud-speed button.on {
+  color: #FFFDF6;
+  background: linear-gradient(135deg, #B5801F, #8E5E12);
+  border-color: transparent;
+  box-shadow: 0 1px 4px rgba(120, 80, 20, 0.3);
+}
+#hud-speed button:active { transform: scale(0.94); }
+
+/* ---------- 棋盘 ---------- */
+#stage {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 4px 0;
+}
+#board {
+  position: relative;
+  background-color: #B4A279;
+  /* 细腻网格：按 --cell 画格线，空格与砖块都有明确位置感 */
+  background-image:
+    repeating-linear-gradient(to right, rgba(92, 74, 40, 0.13) 0 1px, transparent 1px var(--cell, 40px)),
+    repeating-linear-gradient(to bottom, rgba(92, 74, 40, 0.13) 0 1px, transparent 1px var(--cell, 40px));
+  border-radius: 12px;
+  border: 1px solid #9E8B62;
+  box-shadow: 0 10px 28px rgba(84, 66, 32, 0.28), inset 0 0 26px rgba(120, 98, 54, 0.16);
+  touch-action: none;
+}
+
+.tile {
+  position: absolute;
+  width: calc(var(--cell) * 0.88);
+  height: calc(var(--cell) * 0.88);
+  transform: translate(calc((var(--x) + 0.06) * var(--cell)), calc((var(--y) + 0.06) * var(--cell)));
+  transition: transform var(--d-tile) cubic-bezier(0.25, 0.8, 0.3, 1);
+  will-change: transform;
+  z-index: 1;
+  pointer-events: none;
+}
+#board.no-anim .tile { transition: none !important; }
+.tile.sel { z-index: 3; }
+.tile.sel .skin { outline: 3px solid #A2690C; outline-offset: -1px; filter: brightness(1.06); }
+
+.skin {
+  width: 100%;
+  height: 100%;
+  border-radius: 16%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  box-shadow: 0 1px 2px rgba(90, 70, 35, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform var(--d-skin) ease, opacity var(--d-skin) ease, background-color 0.15s ease, color 0.15s ease;
+}
+.skin .num { font-size: 1em; line-height: 1; font-variant-numeric: tabular-nums; }
+.skin[data-len="3"] .num { font-size: 0.8em; }
+.skin[data-len="4"] .num { font-size: 0.66em; }
+.skin[data-len="5"] .num { font-size: 0.55em; letter-spacing: -0.02em; }
+
+/* 合并：组内块聚拢后缩小消隐 */
+.skin.vanish { transform: scale(0.45); opacity: 0; }
+/* 合并：新块弹出 */
+.skin.pop { animation: pop var(--d-pop) ease; }
+@keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.3); } 100% { transform: scale(1); } }
+/* 无效交换：抖动 */
+.skin.shake { animation: shake var(--d-shake) ease; }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-16%); } 75% { transform: translateX(16%); } }
+/* 「提示一下」：可合并的两块上下跳动 + 白圈外描橙边（任何底色上都醒目） */
+.tile.hint { z-index: 4; }
+.tile.hint .skin {
+  animation: hintJump var(--d-hint) cubic-bezier(0.28, 0.7, 0.3, 1) 3;
+  box-shadow: 0 0 0 2px #FFFDF2, 0 0 0 5px #E2771B, 0 0 20px 4px rgba(255, 150, 40, 0.9);
+}
+@keyframes hintJump {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-16%) scale(1.07); }
+  70% { transform: translateY(0) scale(0.98); }
+}
+
+/* ---------- 14 档配色：跨色系（蓝/紫/青绿/黄绿/黄/橙/红/玫/紫红/蓝紫/靛/深蓝/深青/墨绿） ----------
+ * 卡其底（约 hsl(42, 26%, 74%)）上，前四档较原方案略降亮度以保持与底色对比
+ * v1.3：4 与 32 互换、128 与 256 互换（作者指定的配色调整） */
+.skin[data-v="2"]     { background: hsl(211, 74%, 74%); color: #123F5C; }
+.skin[data-v="4"]     { background: hsl(52, 88%, 70%); color: #64520A; }
+.skin[data-v="8"]     { background: hsl(172, 56%, 79%); color: #125752; }
+.skin[data-v="16"]    { background: hsl(96, 52%, 73%); color: #3A5612; }
+.skin[data-v="32"]    { background: hsl(268, 66%, 85%); color: #523670; }
+.skin[data-v="64"]    { background: hsl(30, 92%, 62%); color: #FFF8EC; }
+.skin[data-v="128"]   { background: hsl(330, 72%, 55%); color: #FFEDF5; }
+.skin[data-v="256"]   { background: hsl(358, 80%, 57%); color: #FFF0EE; }
+.skin[data-v="512"]   { background: hsl(300, 60%, 51%); color: #FBEBFF; }
+.skin[data-v="1024"]  { background: hsl(272, 58%, 45%); color: #EDE6FF; }
+.skin[data-v="2048"]  { background: hsl(240, 62%, 39%); color: #E6EAFF; }
+.skin[data-v="4096"]  { background: hsl(214, 68%, 33%); color: #DFEEFF; }
+.skin[data-v="8192"]  { background: hsl(190, 70%, 25%); color: #D6F6FF; }
+.skin[data-v="16384"] { background: hsl(158, 62%, 19%); color: #FFD75E; outline: 2px solid #FFD75E; outline-offset: -2px; }
+
+/* ---------- 浮动得分 ---------- */
+/* 轻提示（如「已恢复上局」）：面板顶部居中淡入淡出，不拦截点击 */
+#toast {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  transform: translate(-50%, -10px);
+  z-index: 30;
+  pointer-events: none;
+  max-width: 92%;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #4A3A22;
+  background: rgba(255, 251, 240, 0.97);
+  border: 1px solid rgba(160, 132, 84, 0.35);
+  box-shadow: 0 6px 18px rgba(110, 88, 50, 0.22);
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.float-score {
+  position: absolute;
+  transform: translate(-50%, 0);
+  font-size: 13px;
+  font-weight: 800;
+  color: #7A4F10;
+  text-shadow: 0 1px 0 rgba(255, 250, 238, 0.9), 0 2px 6px rgba(120, 90, 40, 0.35);
+  pointer-events: none;
+  z-index: 5;
+  animation: floatUp var(--d-float) ease-out forwards;
+}
+@keyframes floatUp {
+  0% { opacity: 0; margin-top: 0; } 15% { opacity: 1; }
+  100% { opacity: 0; margin-top: -34px; }
+}
+
+/* ---------- COMBO 播报（combo ≥3 点亮火焰） ---------- */
+#chain-pop {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 6;
+}
+#chain-pop .ctext {
+  position: relative;
+  z-index: 2;
+  font-size: clamp(26px, 7vw, 40px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  white-space: nowrap;
+  color: #A8431A;
+  text-shadow: 0 2px 10px rgba(255, 246, 226, 0.9), 0 1px 2px rgba(140, 80, 25, 0.45);
+}
+/* 火焰图案：内焰亮黄 + 两侧橙焰 + 外焰暗红，默认隐藏，.hot 时跳动燃烧 */
+#chain-pop .flame {
+  position: absolute;
+  left: -22%;
+  right: -22%;
+  top: -95%;
+  bottom: -25%;
+  z-index: 1;
+  opacity: 0;
+  filter: blur(3px) saturate(1.4);
+  transform-origin: 50% 90%;
+  background:
+    radial-gradient(34% 44% at 50% 76%, #FFF6C8 0%, rgba(255, 210, 80, 0.92) 34%, rgba(255, 150, 40, 0) 68%),
+    radial-gradient(26% 52% at 30% 84%, rgba(255, 168, 52, 0.95) 0%, rgba(255, 110, 30, 0) 72%),
+    radial-gradient(26% 52% at 70% 84%, rgba(255, 168, 52, 0.95) 0%, rgba(255, 110, 30, 0) 72%),
+    radial-gradient(48% 66% at 50% 92%, rgba(255, 92, 30, 0.6) 0%, rgba(255, 54, 18, 0) 74%);
+}
+#chain-pop.hot .ctext {
+  color: #7A2A05;
+  text-shadow: 0 0 10px rgba(255, 196, 80, 0.95), 0 0 26px rgba(255, 110, 30, 0.8), 0 1px 2px rgba(120, 50, 10, 0.5);
+}
+#chain-pop.hot .flame { opacity: 1; animation: fireFlicker 0.42s ease-in-out infinite alternate; }
+@keyframes fireFlicker {
+  0%   { transform: scale(0.94, 0.9) translateY(2%); opacity: 0.75; }
+  50%  { transform: scale(1.04, 1.06) translateY(-2%); opacity: 1; }
+  100% { transform: scale(0.98, 1.12) translateY(-5%); opacity: 0.85; }
+}
+/* 两侧火舌（水滴形），左右摇摆，让火焰有具体形状而不只是光晕 */
+#chain-pop.hot .flame::before,
+#chain-pop.hot .flame::after {
+  content: '';
+  position: absolute;
+  bottom: 16%;
+  width: 24%;
+  height: 56%;
+  border-radius: 50% 50% 44% 44% / 68% 68% 32% 32%;
+  background: radial-gradient(circle at 50% 74%, #FFF8CE 0%, #FFC24A 40%, #F4601A 78%, rgba(220, 56, 8, 0) 100%);
+  filter: blur(1.2px);
+  transform-origin: 50% 100%;
+  animation: flameSway 0.5s ease-in-out infinite alternate;
+}
+#chain-pop.hot .flame::before { left: 6%; animation-delay: -0.18s; }
+#chain-pop.hot .flame::after { right: 6%; animation-delay: -0.34s; }
+@keyframes flameSway {
+  0%   { transform: rotate(-7deg) scaleY(0.86); }
+  100% { transform: rotate(7deg) scaleY(1.1); }
+}
+#chain-pop.show { animation: chainFlash var(--d-chain) ease forwards; }
+@keyframes chainFlash {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+  40% { transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1); }
+}
+
+/* ---------- 底部面板 ---------- */
+#panel {
+  width: 100%;
+  padding: 8px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#top5 { background: #F0E7D0; border: 1px solid #D3C4A2; border-radius: 10px; padding: 8px 14px 6px; box-shadow: 0 2px 8px rgba(120, 100, 60, 0.12); }
+.top5-head { font-size: 12px; font-weight: 700; color: #8A7A58; letter-spacing: 3px; margin-bottom: 4px; }
+#top5-list { margin: 0; padding: 0 0 4px; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+#top5-list li { display: flex; align-items: baseline; gap: 10px; font-size: 13px; }
+#top5-list li .rk { width: 14px; color: #B3872F; font-weight: 800; font-size: 12px; }
+#top5-list li:first-child .sc { color: #8A6416; }
+#top5-list li .sc { flex: 1; color: #4A3E28; font-weight: 700; font-variant-numeric: tabular-nums; }
+#top5-list li .dt { color: #94855F; font-size: 11px; }
+#top5-list li.empty { color: #94855F; font-size: 12px; justify-content: center; padding: 2px 0; }
+/* 提示 / 重开：左右等宽对称 */
+#panel-actions { display: flex; align-items: stretch; gap: 10px; }
+#panel-actions button {
+  flex: 1 1 0;
+  padding: 11px 0;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+#btn-hint { background: #F1E8D2; color: #4A3E28; border: 1px solid #C9B996; box-shadow: 0 2px 6px rgba(120, 100, 60, 0.14); }
+#btn-restart { background: linear-gradient(135deg, #B5801F, #8E5E12); color: #FFFDF6; border: 1px solid transparent; box-shadow: 0 3px 10px rgba(120, 80, 20, 0.28); }
+
+/* ---------- 结算浮层 ---------- */
+#overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(74, 60, 34, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  backdrop-filter: blur(3px);
+}
+#overlay.hidden { display: none; }
+.dialog {
+  background: #F6EEDA;
+  border: 1px solid #D9C9A8;
+  border-radius: 14px;
+  padding: 26px 30px;
+  width: min(86vw, 340px);
+  text-align: center;
+  box-shadow: 0 18px 50px rgba(74, 58, 28, 0.30);
+}
+.dialog h2 { margin: 0 0 4px; font-size: 22px; color: #8A6416; }
+.ov-sub { margin: 0 0 14px; font-size: 12px; color: #8B7B5C; }
+.ov-score { margin-bottom: 10px; }
+.ov-score label { display: block; font-size: 11px; color: #8B7B5C; letter-spacing: 2px; }
+.ov-score b { font-size: 34px; color: #3A3121; font-variant-numeric: tabular-nums; }
+.ov-stats { font-size: 12px; color: #7C6C4C; margin-bottom: 10px; }
+.ov-rank { font-size: 13px; color: #8E8064; margin-bottom: 16px; }
+.ov-rank.hit { color: #A2741A; font-weight: 700; }
+#btn-again {
+  padding: 11px 0;
+  width: 100%;
+  font-size: 15px;
+  background: linear-gradient(135deg, #B5801F, #8E5E12);
+  color: #FFFDF6;
+  border: none;
+  font-weight: 700;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(120, 80, 20, 0.28);
+}
+
+/* ---------- 窄屏：给右侧「声音 + 倍速」腾出宽度 ---------- */
+@media (max-width: 420px) {
+  #hud { padding: 8px 10px 4px; gap: 6px; }
+  #hud-title { font-size: 17px; letter-spacing: 0.5px; }
+  #hud-stats { gap: 6px; }
+  .stat { min-width: 44px; }
+  .stat b { font-size: 15px; }
+  #btn-mute { font-size: 11px; padding: 4px 8px; }
+}
+
+/* ---------- 桌面 ---------- */
+@media (min-width: 700px) {
+  #hud-title { font-size: 24px; }
+  #top5-list li { font-size: 14px; }
+}
+</style>
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部 HUD：标题 / 分数 / 最大方块 / 最高纪录 / 声音开关 -->
+    <header id="hud">
+      <div id="hud-title">2048消消乐<span id="hud-ver"></span></div>
+      <div id="hud-stats">
+        <div class="stat"><label>分数</label><b id="hud-score">0</b></div>
+        <div class="stat"><label>最大方块</label><b id="hud-max">2</b></div>
+        <div class="stat"><label>最高纪录</label><b id="hud-best">—</b></div>
+      </div>
+      <!-- 右侧：声音开关 + 动画倍速（×1 / ×2 / ×3，只影响动画快慢） -->
+      <div id="hud-right">
+        <button id="btn-mute" type="button">声音：开</button>
+        <div id="hud-speed" role="group" aria-label="动画倍速">
+          <button type="button" data-spd="1">×1</button>
+          <button type="button" data-spd="2">×2</button>
+          <button type="button" data-spd="3">×3</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 10×10 游戏面板（点击两个相邻方块互换；滑动亦可） -->
+    <main id="stage">
+      <div id="board"></div>
+      <!-- COMBO 播报：.flame 为火焰层，combo ≥3 时才点亮 -->
+      <div id="chain-pop" aria-hidden="true"><span class="flame"></span><span class="ctext"></span></div>
+      <!-- 轻提示：恢复上局等，自动淡出，不打断操作 -->
+      <div id="toast" aria-live="polite"></div>
+    </main>
+
+    <!-- 底部：Top5 最好成绩 + 提示 / 重开（左右对称、等宽） -->
+    <footer id="panel">
+      <div id="top5">
+        <div class="top5-head">最佳成绩 TOP5</div>
+        <ol id="top5-list"></ol>
+      </div>
+      <div id="panel-actions">
+        <button id="btn-hint" type="button">提示一下</button>
+        <button id="btn-restart" type="button">重开一局</button>
+      </div>
+    </footer>
+
+    <!-- 结算浮层：死局（无任何一次交换可触发合并）时弹出 -->
+    <div id="overlay" class="hidden">
+      <div class="dialog">
+        <h2>游戏结束</h2>
+        <p class="ov-sub">面板上已经没有任何一次交换能触发合并</p>
+        <div class="ov-score"><label>本局得分</label><b id="ov-score">0</b></div>
+        <div class="ov-stats" id="ov-stats"></div>
+        <div class="ov-rank" id="ov-rank"></div>
+        <button id="btn-again" type="button">再来一局</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+/* ============================================================
+ * 三消2048 · config.js
+ * 全部机制常量的唯一来源（版本号 / 网格 / 生成概率 / 动画节奏 / 存储键）
+ * ============================================================ */
+const CONFIG = {
+  VER: '1.6',
+  NAME: '2048消消乐',
+
+  GRID: 10,          // 10×10 面板（v1.1：由 15×15 收缩，方块更大、更易看清）
+  MERGE_MIN: 3,      // ≥3 个同数字连成直线即触发合并
+  // 合并等级：结果 = 值 × 2^(块数-2)（3 块翻倍、4 块 ×4、5 块 ×8……，上限封顶）
+  MAX_VALUE: 16384,  // 2^14 · 五位数里最小的 2 的幂；达到后不再参与合并
+
+  // 上方补充砖块的数值池（定案：仅 2 / 4 / 8 / 16）
+  SPAWN_POOL: [
+    { v: 2,  p: 0.40 },
+    { v: 4,  p: 0.35 },
+    { v: 8,  p: 0.20 },
+    { v: 16, p: 0.05 },
+  ],
+
+  ANIM: {
+    SWAP: 150,          // 交换位移
+    MERGE_MOVE: 200,    // 组内方块向目标格聚拢
+    MERGE_POP: 240,     // 合并成新方块的弹跳
+    CHAIN_POP: 650,     // COMBO 播报停留
+    HINT: 1500,         // 「提示一下」两块跳动的持续时长
+    FALL_PER_CELL: 42,  // 下落：每格时长
+    FALL_MIN: 90,       // 下落：最短时长
+    FALL_MAX: 480,      // 下落：最长时长（截断，防长列等待）
+  },
+
+  // 动画倍速档位（v1.6）：把合并 / 下落 / 连锁的等待时间整体缩短，方便快手连续操作
+  SPEED: [1, 2, 3],
+  SPEED_DEFAULT: 1,
+
+  TOP_N: 5,                      // 面板下方展示的最好成绩条数
+  STORE_TOP: 'merge2048_top5',   // Top5 localStorage 键
+  STORE_MUTE: 'merge2048_mute',  // 静音偏好 localStorage 键
+  STORE_SPEED: 'merge2048_speed',// 动画倍速偏好 localStorage 键
+  STORE_SAVE: 'merge2048_save',  // 局内存档 localStorage 键（刷新 / 关页后自动续局）
+  SAVE_VER: 1,                   // 存档格式版本（结构变更时 +1，旧档自动作废）
+  TOAST: 2200,                   // 轻提示（如「已恢复上局」）停留时长
+};
+
+</script>
+  <script>
+/* ============================================================
+ * 三消2048 · logic.js
+ * 纯规则逻辑，不碰 DOM，可被 Node 自测（selftest.js）直接加载：
+ *   面板生成 / 合并组检测与规划 / 重力与补充 / 死局检测
+ * 规则口径（作者定案部分）：
+ *   - 数字只会是 2 的倍数，上限 16384（2^14，最小的五位数幂）
+ *   - 任意相邻两块可互换；换后 ≥3 个同数字连成直线即合并
+ *   - 玩家置换触发的合并：合并到「刚被置换的方块」位置
+ *   - 连锁（非玩家置换）合并：合并到最左侧（横组）/ 最下侧（竖组）
+ *   - 横竖两段在交点处合成一组（≥5 块）时例外：以交点为界切成两段各自合并
+ *     （三三 / 三四 / 四五），合并结果落在交点与紧邻交点的一端，而不是压在最左下
+ *   - 空隙由上方方块下落填补，顶部按 40/35/20/5% 补 2/4/8/16
+ *   - 不存在任何单次置换可触发合并 → 游戏结束
+ * ============================================================ */
+
+/* 加权抽取一个补充数值（rng 供自测注入） */
+function spawnValue(rng) {
+  const r = (rng || Math.random)();
+  let acc = 0;
+  for (const it of CONFIG.SPAWN_POOL) {
+    acc += it.p;
+    if (r < acc) return it.v;
+  }
+  return CONFIG.SPAWN_POOL[CONFIG.SPAWN_POOL.length - 1].v;
+}
+
+/* 值是否参与合并判定（空值与上限值不参与） */
+function mergeable(v) {
+  return v > 0 && v < CONFIG.MAX_VALUE;
+}
+
+/* 在 (r,c) 放入 v 是否会立刻形成三连（只看左二 / 上二，用于逐格生成） */
+function wouldTriple(grid, r, c, v) {
+  return (c >= 2 && grid[r][c - 1] === v && grid[r][c - 2] === v) ||
+         (r >= 2 && grid[r - 1][c] === v && grid[r - 2][c] === v);
+}
+
+/* 生成初始面板：逐格加权填充并避开现成三连，保证开局有解 */
+function genBoard(rng) {
+  const N = CONFIG.GRID;
+  let grid = null;
+  for (let attempt = 0; attempt < 300; attempt++) {
+    grid = Array.from({ length: N }, () => Array(N).fill(0));
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        let pool = CONFIG.SPAWN_POOL.filter(it => !wouldTriple(grid, r, c, it.v));
+        if (pool.length === 0) pool = CONFIG.SPAWN_POOL; // 理论不可达：横竖最多各排除 1 个值
+        grid[r][c] = spawnValue2(pool, rng);
+      }
+    }
+    if (anyValidSwap(grid)) return grid;
+  }
+  return grid; // 300 次必然有解，兜底
+}
+
+/* 从指定池加权抽值（池内概率按原权重归一化） */
+function spawnValue2(pool, rng) {
+  const r = (rng || Math.random)() * pool.reduce((s, it) => s + it.p, 0);
+  let acc = 0;
+  for (const it of pool) {
+    acc += it.p;
+    if (r < acc) return it.v;
+  }
+  return pool[pool.length - 1].v;
+}
+
+/* ------------------------------------------------------------
+ * 合并组检测
+ * ------------------------------------------------------------ */
+
+/* 找出当前面板上全部合并组：行 / 列扫描出 ≥3 连段，
+ * 共享格子的段（L / T 形交叉）归并为同一组 */
+function findMergeGroups(grid) {
+  const N = grid.length;
+  const segs = [];
+
+  for (let r = 0; r < N; r++) {           // 水平段
+    let c = 0;
+    while (c < N) {
+      const v = grid[r][c];
+      if (!mergeable(v)) { c++; continue; }
+      let e = c;
+      while (e + 1 < N && grid[r][e + 1] === v) e++;
+      if (e - c + 1 >= CONFIG.MERGE_MIN) {
+        const cells = [];
+        for (let cc = c; cc <= e; cc++) cells.push({ r, c: cc });
+        segs.push({ v, dir: 'h', cells });
+      }
+      c = e + 1;
+    }
+  }
+
+  for (let c = 0; c < N; c++) {           // 垂直段
+    let r = 0;
+    while (r < N) {
+      const v = grid[r][c];
+      if (!mergeable(v)) { r++; continue; }
+      let e = r;
+      while (e + 1 < N && grid[e + 1][c] === v) e++;
+      if (e - r + 1 >= CONFIG.MERGE_MIN) {
+        const cells = [];
+        for (let rr = r; rr <= e; rr++) cells.push({ r: rr, c });
+        segs.push({ v, dir: 'v', cells });
+      }
+      r = e + 1;
+    }
+  }
+
+  /* 并查集：共享格子的段归并为一组 */
+  const parent = segs.map((_, i) => i);
+  const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+
+  const owner = new Map();
+  segs.forEach((seg, i) => {
+    for (const cell of seg.cells) {
+      const k = cell.r * N + cell.c;
+      if (owner.has(k)) union(i, owner.get(k));
+      else owner.set(k, i);
+    }
+  });
+
+  const buckets = new Map();
+  segs.forEach((seg, i) => {
+    const root = find(i);
+    if (!buckets.has(root)) buckets.set(root, { v: seg.v, seen: new Set(), cells: [], segs: [] });
+    const b = buckets.get(root);
+    b.segs.push(seg);                       // 保留段结构：拆分合并要用到「哪条横、哪条竖」
+    for (const cell of seg.cells) {
+      const k = cell.r * N + cell.c;
+      if (!b.seen.has(k)) { b.seen.add(k); b.cells.push(cell); }
+    }
+  });
+
+  return Array.from(buckets.values());
+}
+
+/* 选合并目标格，优先级：
+ * 1) 玩家波（prefer 非空）：「刚被置换方块」位置（按序尝试）；
+ * 2) 交汇组（pivot）：落在交汇格 —— 多条段共享的那一块就是合并中心；
+ * 3) 被切出的子段（near）：落在紧邻交汇点的那一端；
+ * 4) 纯直线组：最下优先，同下取最左 —— 纯横组即最左，纯竖组即最下 */
+function pickTargetCell(group, prefer) {
+  if (prefer && prefer.length) {
+    for (const p of prefer) {
+      if (group.cells.some(c => c.r === p.r && c.c === p.c)) return { r: p.r, c: p.c };
+    }
+  }
+  if (group.pivot) return { r: group.pivot.r, c: group.pivot.c };
+  if (group.near) return { r: group.near.r, c: group.near.c };
+  let best = group.cells[0];
+  for (const cell of group.cells) {
+    if (cell.r > best.r || (cell.r === best.r && cell.c < best.c)) best = cell;
+  }
+  return { r: best.r, c: best.c };
+}
+
+/* ------------------------------------------------------------
+ * ≥5 块交汇合并且以交点为界切开（三三 / 三四 / 四五）
+ *
+ * 一个合并组若恰好由「1 横 + 1 竖」两段在交点处相交而成（L / T / 十字），
+ * 就以交点为界切成两段各自合并，不再把 5、6、7… 块一次性叠成一个大数、
+ * 且结果压在最左下角：
+ *   横 3 + 竖 4（交点在竖段端点）→ 3 块 ×2 + 3 块 ×2（三三）
+ *   横 4 + 竖 4（交点在竖段端点）→ 4 块 ×4 + 3 块 ×2（三四）
+ *   横 5 + 竖 5（交点在竖段端点）→ 5 块 ×8 + 4 块 ×4（四五）
+ * 切分原则：
+ *   - 交点只归一边，另一边切掉交点后必须仍是「连续 ≥3 连」才能独立成组；
+ *   - 两边都能切时交点归较长的一段（大块出现在交汇处）；
+ *   - 切不开（交点在两段中部，如十字 5 块 / L 形 5 块）则不拆，
+ *     但整组结果落在交点格，而不是最左下角；
+ *   - 纯直线组（没有交汇）保持原规则。 */
+function splitMergeGroup(g) {
+  const segs = g.segs || [];
+  if (segs.length !== 2) return [g];
+  const h = segs.find(s => s.dir === 'h');
+  const v = segs.find(s => s.dir === 'v');
+  if (!h || !v) return [g];
+
+  const inH = new Set(h.cells.map(k => k.r * 1000 + k.c));
+  const x = v.cells.find(k => inH.has(k.r * 1000 + k.c));   // 交点
+  if (!x) return [g];
+
+  const same = (a, b) => a.r === b.r && a.c === b.c;
+  const isEnd = (seg, c) => same(seg.cells[0], c) || same(seg.cells[seg.cells.length - 1], c);
+  const rest = seg => seg.cells.filter(k => !same(k, x));
+  /* 子段落点：紧邻交点的那一格 */
+  const anchor = cells => {
+    let best = cells[0], bd = Infinity;
+    for (const k of cells) {
+      const d = Math.abs(k.r - x.r) + Math.abs(k.c - x.c);
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  };
+  const group = (cells, extra) => Object.assign({ v: g.v, cells: cells.slice(), segs: [] }, extra);
+
+  /* 切掉交点后仍连续（交点在该段端点）且剩余 ≥3 连 → 该段可以被切出来 */
+  const hCut = isEnd(h, x) && h.cells.length - 1 >= CONFIG.MERGE_MIN;
+  const vCut = isEnd(v, x) && v.cells.length - 1 >= CONFIG.MERGE_MIN;
+
+  if (hCut && vCut) {                       // 两边都能切：交点归较长段
+    return h.cells.length >= v.cells.length
+      ? [group(h.cells, { pivot: x }), group(rest(v), { near: anchor(rest(v)) })]
+      : [group(v.cells, { pivot: x }), group(rest(h), { near: anchor(rest(h)) })];
+  }
+  if (vCut) return [group(h.cells, { pivot: x }), group(rest(v), { near: anchor(rest(v)) })];
+  if (hCut) return [group(v.cells, { pivot: x }), group(rest(h), { near: anchor(rest(h)) })];
+
+  return [group(g.cells, { pivot: x })];    // 切不开：整组合并，结果落在交点
+}
+
+/* 计算一波的合并规划（不改 grid，交由调用方执行）：
+ * 每组 → 目标格 + 新数值 + 得分
+ *
+ * 合并等级（定案）：结果 = 组内数值 × 2^(块数-2)
+ *   3 块 → ×2（3 个 2 → 4）
+ *   4 块 → ×4（4 个 2 → 8、4 个 4 → 16、4 个 8 → 32）
+ *   5 块 → ×8（5 个 4 → 32）
+ *   6 块 → ×16 …… 依次递增，最多封顶到 MAX_VALUE(16384)
+ *
+ * 例外：横竖交汇的组（≥5 块）先按交点切分，再各自按上面的等级算
+ *      （见 splitMergeGroup：三三 / 三四 / 四五），所以单个合并项的块数
+ *      通常落在 3~5 之间。
+ *
+ * 得分 = 合并结果 × 参与块数 × 连锁波次：
+ * 大合并本身就产出更大的数字、也消耗更多块数，两条同时放大 → 多方块合并得分指数级提升
+ *   3 个 2 → 4  ：4×3 = 12
+ *   4 个 2 → 8  ：8×4 = 32
+ *   4 个 8 → 32 ：32×4 = 128
+ *   5 个 4 → 32 ：32×5 = 160
+ */
+function computeMergePlan(grid, groups, prefer, wave) {
+  const w = wave || 1;
+  const out = [];
+  for (const g of groups) {
+    for (const sub of splitMergeGroup(g)) {
+      const n = sub.cells.length;
+      const newV = Math.min(sub.v * Math.pow(2, n - CONFIG.MERGE_MIN + 1), CONFIG.MAX_VALUE);
+      out.push({ v: sub.v, newV, target: pickTargetCell(sub, prefer), cells: sub.cells, gain: newV * n * w });
+    }
+  }
+  return out;
+}
+
+/* 把一波规划写回 grid（供自测与 UI 同步调用） */
+function applyMergePlan(grid, plan) {
+  for (const p of plan) {
+    for (const cell of p.cells) grid[cell.r][cell.c] = 0;
+    grid[p.target.r][p.target.c] = p.newV;
+  }
+}
+
+/* ------------------------------------------------------------
+ * 重力与补充
+ * ------------------------------------------------------------ */
+
+/* 每列压实 + 顶部按概率补新块（原地修改 grid）。
+ * 返回动画所需信息：moves（方块 from→to）、spawns（新块 {r,c,v}） */
+function applyGravityRefill(grid, rng) {
+  const N = grid.length;
+  const moves = [];
+  const spawns = [];
+  for (let c = 0; c < N; c++) {
+    let write = N - 1;
+    for (let r = N - 1; r >= 0; r--) {   // 从底往上压实（write ≥ r，原地安全）
+      const v = grid[r][c];
+      if (v === 0) continue;
+      if (write !== r) {
+        moves.push({ fr: r, fc: c, tr: write, tc: c });
+        grid[write][c] = v;
+        grid[r][c] = 0;
+      }
+      write--;
+    }
+    const count = write + 1;              // 该列新块数量
+    for (let i = 0; i < count; i++) {     // 顶部 0..write 依次补新
+      const v = spawnValue(rng);
+      grid[i][c] = v;
+      spawns.push({ r: i, c, v, fromRow: i - count }); // fromRow：整摞从棋盘上方落入
+    }
+  }
+  return { moves, spawns };
+}
+
+/* ------------------------------------------------------------
+ * 死局检测
+ * ------------------------------------------------------------ */
+
+/* 经过 (r,c) 的行 / 列上是否存在 ≥3 连（值需可合并） */
+function hasTripleThrough(grid, r, c) {
+  const N = grid.length;
+  const v = grid[r][c];
+  if (!mergeable(v)) return false;
+  let n = 1;
+  for (let cc = c - 1; cc >= 0 && grid[r][cc] === v; cc--) n++;
+  for (let cc = c + 1; cc < N && grid[r][cc] === v; cc++) n++;
+  if (n >= CONFIG.MERGE_MIN) return true;
+  n = 1;
+  for (let rr = r - 1; rr >= 0 && grid[rr][c] === v; rr--) n++;
+  for (let rr = r + 1; rr < N && grid[rr][c] === v; rr++) n++;
+  return n >= CONFIG.MERGE_MIN;
+}
+
+/* 交换 (r1,c1)(r2,c2) 后是否触发合并（临时交换、局部检测、换回） */
+function swapMakesMerge(grid, r1, c1, r2, c2) {
+  const a = grid[r1][c1], b = grid[r2][c2];
+  grid[r1][c1] = b; grid[r2][c2] = a;
+  const ok = hasTripleThrough(grid, r1, c1) || hasTripleThrough(grid, r2, c2);
+  grid[r1][c1] = a; grid[r2][c2] = b;
+  return ok;
+}
+
+/* 面板是否还存在「单次相邻置换可触发合并」的机会（死局判定核心） */
+function anyValidSwap(grid) {
+  return findValidSwaps(grid).length > 0;
+}
+
+/* 提示：从全部有效置换里挑「合并收益最大」的一对，无解返回 null
+ * 供「提示一下」按钮使用：玩家找不到可换位时，让这两个方块跳一下 */
+function bestHintSwap(grid) {
+  let best = null;
+  for (const sw of findValidSwaps(grid)) {
+    const { r: ar, c: ac } = sw.a, { r: br, c: bc } = sw.b;
+    const keep = grid[ar][ac];
+    grid[ar][ac] = grid[br][bc];
+    grid[br][bc] = keep;                                  // 临时交换
+    const gain = computeMergePlan(grid, findMergeGroups(grid), null, 1)
+      .reduce((s, p) => s + p.gain, 0);
+    grid[br][bc] = grid[ar][ac];
+    grid[ar][ac] = keep;                                  // 换回，保持 grid 不变
+    if (!best || gain > best.gain) best = { a: sw.a, b: sw.b, gain };
+  }
+  return best;
+}
+
+/* 枚举全部有效置换对（自测与死局共用） */
+function findValidSwaps(grid) {
+  const N = grid.length;
+  const out = [];
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (c + 1 < N && grid[r][c] !== grid[r][c + 1] && swapMakesMerge(grid, r, c, r, c + 1)) {
+        out.push({ a: { r, c }, b: { r, c: c + 1 } });
+      }
+      if (r + 1 < N && grid[r][c] !== grid[r + 1][c] && swapMakesMerge(grid, r, c, r + 1, c)) {
+        out.push({ a: { r, c }, b: { r: r + 1, c } });
+      }
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------
+ * 局内存档：序列化 / 反序列化（纯数据，不碰 localStorage，便于自测）
+ * ------------------------------------------------------------ */
+
+/* 非负整数校验 */
+function isCount(v) {
+  return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v;
+}
+
+/* 2 的幂且落在 [2, MAX_VALUE] 内（16384 也合法，只是不参与合并） */
+function isTileValue(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 2 && v <= CONFIG.MAX_VALUE && (v & (v - 1)) === 0;
+}
+
+/* 盘面 → 存档对象（字段名缩写以省体积：g 盘面 / s 分数 / mt 最大块 / mc 合并数 / mw 最高 combo / t 时间戳） */
+function encodeSave(s) {
+  return {
+    v: CONFIG.SAVE_VER,
+    g: s.grid.map(row => row.slice()),
+    s: s.score,
+    mt: s.maxTile,
+    mc: s.mergeCount,
+    mw: s.maxWave,
+    t: Date.now(),
+  };
+}
+
+/* 存档 → 盘面状态；任何一项不可信就返回 null（当作没有存档，绝不半途崩）
+ * 拒绝的情形：版本不符 / 尺寸不符 / 值非法 / 全空盘 / 数值字段非法 /
+ *             盘面还留着现成三连（说明是动画中途的半成品）/ 已经是死局 */
+function decodeSave(raw) {
+  try {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!o || typeof o !== 'object') return null;
+    if (o.v !== CONFIG.SAVE_VER) return null;
+
+    const N = CONFIG.GRID;
+    const g = o.g;
+    if (!Array.isArray(g) || g.length !== N) return null;
+
+    let filled = 0;
+    for (const row of g) {
+      if (!Array.isArray(row) || row.length !== N) return null;
+      for (const v of row) {
+        if (v === 0) continue;
+        if (!isTileValue(v)) return null;
+        filled++;
+      }
+    }
+    if (filled === 0) return null;
+
+    if (!isCount(o.s) || !isCount(o.mc) || !isCount(o.mw)) return null;
+    if (!isTileValue(o.mt)) return null;
+    if (findMergeGroups(g).length) return null;   // 稳定态存档才有效
+    if (!anyValidSwap(g)) return null;            // 死局不必恢复
+
+    return { grid: g, score: o.s, maxTile: o.mt, mergeCount: o.mc, maxWave: o.mw, ts: isCount(o.t) ? o.t : 0 };
+  } catch (e) {
+    return null;
+  }
+}
+
+</script>
+  <script>
+/* ============================================================
+ * 三消2048 · game.js
+ * UI / 动画 / 合成音效 / 回合流程 / Top5 与局内存档
+ * 依赖 config.js + logic.js（logic 为纯函数，供 selftest.js 复用）
+ * ============================================================ */
+(function () {
+'use strict';
+if (typeof document === 'undefined') return; // Node 自测环境只加载纯逻辑
+
+/* ---------- DOM ---------- */
+const $ = id => document.getElementById(id);
+const boardEl = $('board');
+const chainPopEl = $('chain-pop');
+
+/* ---------- localStorage（file:// 下降级为静默不存） ---------- */
+const store = {
+  get(k, dflt) { try { const v = localStorage.getItem(k); return v === null ? dflt : JSON.parse(v); } catch (e) { return dflt; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
+/* ---------- 合成音效（WebAudio 振荡器，零音频文件） ---------- */
+const SFX = {
+  ctx: null,
+  muted: !!store.get(CONFIG.STORE_MUTE, false),
+  ensure() {
+    if (this.muted) return null;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      this.ctx = new AC();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  tone(freq, dur, type, vol, delay, slideTo) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol || 0.12, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t0); osc.stop(t0 + dur + 0.05);
+  },
+  swap() { this.tone(500, 0.06, 'triangle', 0.09, 0, 720); },
+  invalid() { this.tone(150, 0.12, 'square', 0.06, 0, 105); },
+  merge(newV, wave) {
+    const tier = Math.log2(newV);                       // 2..14，音高随数值档位上行
+    const f = 293 * Math.pow(1.08, tier) * Math.pow(1.04, (wave || 1) - 1);
+    this.tone(f, 0.1, 'triangle', 0.13);
+    this.tone(f * 1.5, 0.12, 'sine', 0.08, 0.05);
+  },
+  chain(wave) {
+    const steps = [0, 4, 7, 12].slice(0, Math.min(2 + wave, 4)); // combo 越高琶音越长
+    steps.forEach((st, i) => this.tone(392 * Math.pow(2, st / 12), 0.09, 'triangle', 0.1, i * 0.07));
+  },
+  hint() { this.tone(660, 0.08, 'sine', 0.09); this.tone(990, 0.1, 'sine', 0.07, 0.08); },
+  gameover() { [7, 3, 0, -5].forEach((st, i) => this.tone(311 * Math.pow(2, st / 12), 0.3, 'sine', 0.12, i * 0.18)); },
+  record() { [0, 4, 7, 12, 16, 19].forEach((st, i) => this.tone(523 * Math.pow(2, st / 12), 0.14, 'triangle', 0.12, i * 0.08)); },
+};
+
+/* ---------- 状态 ---------- */
+const N = CONFIG.GRID;
+let grid = [];      // 数值矩阵（与 logic 口径一致）
+let tiles = [];     // tiles[r][c] → { el, skin, num, r, c, v }
+let CELL = 24;
+let score = 0, maxTile = 2, mergeCount = 0, maxWave = 0;
+let busy = false, over = false;
+let selected = null; // { r, c }
+
+/* ---------- 工具 ---------- */
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+const raf = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+
+/* 动画倍速（v1.6）：所有等待时长一律 ÷ speed，CSS 侧由 --d-* 变量同步缩短 */
+let speed = (() => {
+  const v = store.get(CONFIG.STORE_SPEED, CONFIG.SPEED_DEFAULT);
+  return CONFIG.SPEED.indexOf(v) >= 0 ? v : CONFIG.SPEED_DEFAULT;
+})();
+const dur = ms => Math.max(0, Math.round(ms / speed));
+const wait = key => sleep(dur(typeof key === 'number' ? key : CONFIG.ANIM[key]));
+
+function fallDur(dist) {
+  const a = CONFIG.ANIM;
+  return dur(Math.max(a.FALL_MIN, Math.min(a.FALL_MAX, a.FALL_PER_CELL * dist)));
+}
+/* 把倍速写到 CSS 变量，让位移 / 弹跳 / 抖动 / 飘字动画同步变快 */
+function applySpeed() {
+  const root = document.documentElement.style;
+  const s = sec => (sec / speed).toFixed(3) + 's';
+  root.setProperty('--d-tile', s(0.16));
+  root.setProperty('--d-skin', s(0.2));
+  root.setProperty('--d-pop', s(0.24));
+  root.setProperty('--d-shake', s(0.3));
+  root.setProperty('--d-hint', s(0.52));
+  root.setProperty('--d-float', s(0.9));
+  root.setProperty('--d-chain', s(0.65));
+}
+
+/* ---------- Tile ---------- */
+function place(t) {
+  t.el.style.setProperty('--x', t.c);
+  t.el.style.setProperty('--y', t.r);
+}
+function setTileValue(t, v) {
+  t.v = v;
+  t.skin.dataset.v = v;
+  t.skin.dataset.len = String(v).length;
+  t.num.textContent = v;
+}
+function makeTile(r, c, v) {
+  const el = document.createElement('div');
+  el.className = 'tile';
+  const skin = document.createElement('div');
+  skin.className = 'skin';
+  const num = document.createElement('span');
+  num.className = 'num';
+  const t = { el, skin, num, r, c, v };
+  setTileValue(t, v);
+  skin.appendChild(num);
+  el.appendChild(skin);
+  boardEl.appendChild(el);
+  place(t);
+  return t;
+}
+function popTile(t) {
+  t.skin.classList.remove('pop');
+  void t.skin.offsetWidth;
+  t.skin.classList.add('pop');
+}
+
+/* ---------- 布局 ---------- */
+function layout() {
+  const stage = $('stage');
+  const size = Math.max(120, Math.floor(Math.min(stage.clientWidth, stage.clientHeight)) - 8);
+  CELL = size / N;
+  boardEl.style.setProperty('--cell', CELL + 'px');
+  boardEl.style.width = size + 'px';
+  boardEl.style.height = size + 'px';
+  boardEl.style.fontSize = Math.round(CELL * 0.46) + 'px';
+  boardEl.classList.add('no-anim');
+  for (const row of tiles) for (const t of row) if (t) place(t);
+  requestAnimationFrame(() => boardEl.classList.remove('no-anim'));
+}
+
+/* ---------- 输入（点击选择 + 滑动交换，pointer 统一触摸与鼠标） ---------- */
+let ptr = null; // { id, x, y, r, c, swiped }
+function cellFromEvent(e) {
+  const rect = boardEl.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rect.left) / CELL);
+  const r = Math.floor((e.clientY - rect.top) / CELL);
+  if (r < 0 || r >= N || c < 0 || c >= N) return null;
+  return { r, c };
+}
+boardEl.addEventListener('pointerdown', e => {
+  if (busy || over) return;
+  const cell = cellFromEvent(e);
+  if (!cell) return;
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, r: cell.r, c: cell.c, swiped: false };
+  boardEl.setPointerCapture(e.pointerId);
+});
+boardEl.addEventListener('pointermove', e => {
+  if (!ptr || ptr.swiped || busy || over || e.pointerId !== ptr.id) return;
+  const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+  const th = CELL * 0.35;
+  if (Math.abs(dx) < th && Math.abs(dy) < th) return;
+  ptr.swiped = true;
+  let tr = ptr.r, tc = ptr.c;
+  if (Math.abs(dx) > Math.abs(dy)) tc += dx > 0 ? 1 : -1; else tr += dy > 0 ? 1 : -1;
+  if (tr < 0 || tr >= N || tc < 0 || tc >= N) return;
+  trySwap({ r: ptr.r, c: ptr.c }, { r: tr, c: tc });
+});
+boardEl.addEventListener('pointerup', e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const wasSwipe = ptr.swiped;
+  const cell = { r: ptr.r, c: ptr.c };
+  ptr = null;
+  if (wasSwipe || busy || over) return;
+  handleClick(cell);
+});
+boardEl.addEventListener('pointercancel', () => { ptr = null; });
+
+function handleClick(cell) {
+  if (busy || over) return;
+  if (!selected) { setSelect(cell); return; }
+  if (selected.r === cell.r && selected.c === cell.c) { clearSelect(); return; }
+  const dr = Math.abs(selected.r - cell.r), dc = Math.abs(selected.c - cell.c);
+  if (dr + dc === 1) { trySwap({ ...selected }, cell); return; }
+  setSelect(cell); // 点了不相邻的块 → 改选
+}
+function setSelect(cell) {
+  clearSelect();
+  selected = { ...cell };
+  const t = tiles[cell.r][cell.c];
+  if (t) t.el.classList.add('sel');
+}
+function clearSelect() {
+  if (!selected) return;
+  const t = tiles[selected.r] && tiles[selected.r][selected.c];
+  if (t) t.el.classList.remove('sel');
+  selected = null;
+}
+
+/* ---------- 回合流程 ---------- */
+function swapTiles(a, b) { // 交换两格 tile 引用与位置（含动画位移）
+  const ta = tiles[a.r][a.c], tb = tiles[b.r][b.c];
+  tiles[a.r][a.c] = tb; tiles[b.r][b.c] = ta;
+  if (ta) { ta.r = b.r; ta.c = b.c; place(ta); }
+  if (tb) { tb.r = a.r; tb.c = a.c; place(tb); }
+}
+function swapGrid(a, b) {
+  const v = grid[a.r][a.c];
+  grid[a.r][a.c] = grid[b.r][b.c];
+  grid[b.r][b.c] = v;
+}
+
+async function trySwap(a, b) {
+  if (busy || over) return;
+  busy = true;
+  clearSelect();
+  clearHintMarks();          // 玩家一动手，上一轮提示高亮即失效
+  SFX.swap();
+  swapTiles(a, b);
+  swapGrid(a, b);
+  await wait('SWAP');
+
+  const groups = findMergeGroups(grid);
+  if (groups.length === 0) {
+    // 无效交换：回退 + 抖动提示
+    SFX.invalid();
+    swapTiles(a, b);
+    swapGrid(a, b);
+    const ta = tiles[a.r][a.c], tb = tiles[b.r][b.c];
+    for (const t of [ta, tb]) if (t) {
+      t.skin.classList.remove('shake'); void t.skin.offsetWidth; t.skin.classList.add('shake');
+    }
+    await sleep(dur(CONFIG.ANIM.SWAP + 200));
+    for (const t of [ta, tb]) if (t) t.skin.classList.remove('shake');
+    busy = false;
+    return;
+  }
+
+  // 玩家波：合并到「刚被置换的方块」位置（先点选的方块优先）
+  const prefer = [{ r: b.r, c: b.c }, { r: a.r, c: a.c }];
+  await resolveCascades(groups, prefer);
+  await endTurn();
+}
+
+async function resolveCascades(groups, prefer) {
+  let wave = 1;
+  while (groups.length) {
+    if (wave > 1) {
+      showChain(wave);
+      SFX.chain(wave);
+      await wait(160);
+    }
+    const plan = computeMergePlan(grid, groups, prefer, wave);
+
+    /* 1) 组内非目标块向目标格聚拢消失
+     *    注意：必须同步清空 grid（逻辑矩阵），否则重力检测看不到空洞，
+     *    会出现「合并后不下坠、不补充」的致命问题 */
+    const gone = [];
+    for (const p of plan) {
+      for (const cell of p.cells) {
+        if (cell.r === p.target.r && cell.c === p.target.c) continue;
+        grid[cell.r][cell.c] = 0;
+        const t = tiles[cell.r][cell.c];
+        if (!t) continue;
+        tiles[cell.r][cell.c] = null;
+        t.el.style.zIndex = 2;
+        t.el.style.setProperty('--x', p.target.c);
+        t.el.style.setProperty('--y', p.target.r);
+        t.skin.classList.add('vanish');
+        gone.push(t);
+      }
+      floatScore(p.target, '+' + p.gain);
+    }
+    if (plan.length) SFX.merge(plan[0].newV, wave);
+    await wait('MERGE_MOVE');
+    for (const t of gone) t.el.remove();
+
+    /* 2) 目标格升值为 2n 并弹出 */
+    let waveGain = 0;
+    for (const p of plan) {
+      const t = tiles[p.target.r][p.target.c];
+      if (t) { setTileValue(t, p.newV); popTile(t); }
+      grid[p.target.r][p.target.c] = p.newV;
+      maxTile = Math.max(maxTile, p.newV);
+      waveGain += p.gain;
+    }
+    score += waveGain;
+    mergeCount += plan.length;
+    maxWave = Math.max(maxWave, wave);
+    updateHud();
+    await sleep(dur(CONFIG.ANIM.MERGE_POP * 0.55));
+
+    /* 3) 重力下落 + 顶部补充 */
+    const { moves, spawns } = applyGravityRefill(grid);
+    let maxDur = CONFIG.ANIM.FALL_MIN;
+    for (const m of moves) {
+      const t = tiles[m.fr][m.fc];
+      if (!t) continue;
+      tiles[m.fr][m.fc] = null;
+      tiles[m.tr][m.tc] = t;
+      t.r = m.tr; t.c = m.tc;
+      const dur = fallDur(m.tr - m.fr);
+      maxDur = Math.max(maxDur, dur);
+      t.el.style.transitionDuration = dur + 'ms';
+      place(t);
+    }
+    for (const s of spawns) {          // 新块先整体摆在棋盘上方
+      const t = makeTile(s.fromRow, s.c, s.v);
+      tiles[s.r][s.c] = t;
+      t.el.style.transitionDuration = '0ms';
+      maxDur = Math.max(maxDur, fallDur(s.r - s.fromRow));
+    }
+    if (moves.length || spawns.length) await raf();
+    for (const s of spawns) {          // 再落到位
+      const t = tiles[s.r][s.c];
+      t.r = s.r;
+      const dur = fallDur(s.r - s.fromRow);
+      t.el.style.transitionDuration = dur + 'ms';
+      place(t);
+    }
+    await sleep(moves.length || spawns.length ? maxDur + dur(50) : 0);
+    for (const row of tiles) for (const t of row) if (t) t.el.style.transitionDuration = '';
+
+    /* 4) 连锁检测：交汇组按交点切分落子，纯直线组仍是「最左 / 最下」 */
+    groups = findMergeGroups(grid);
+    prefer = null;
+    wave++;
+  }
+}
+
+async function endTurn() {
+  if (anyValidSwap(grid)) { busy = false; saveGame(); return; }
+  gameOver();
+}
+
+/* ---------- 提示层 ---------- */
+/* COMBO 播报：≥3 连触发火焰特效（.hot），文字与火焰同步闪一次 */
+function showChain(wave) {
+  const ctext = chainPopEl.querySelector('.ctext');
+  ctext.textContent = 'COMBO ×' + wave;
+  chainPopEl.classList.toggle('hot', wave >= 3);
+  chainPopEl.classList.remove('show');
+  void chainPopEl.offsetWidth;
+  chainPopEl.classList.add('show');
+  setTimeout(() => chainPopEl.classList.remove('show'), dur(CONFIG.ANIM.CHAIN_POP));
+}
+
+function clearHintMarks() {
+  boardEl.querySelectorAll('.tile.hint').forEach(el => el.classList.remove('hint'));
+}
+
+/* 「提示一下」：找出收益最大的一次可行互换，让两块跳一下 */
+function showHint() {
+  if (busy || over) return;
+  const hint = bestHintSwap(grid);
+  if (!hint) return;                     // 已无可合并互换（正常流程会先走结算）
+  SFX.hint();
+  for (const cell of [hint.a, hint.b]) {
+    const t = tiles[cell.r] && tiles[cell.r][cell.c];
+    if (!t) continue;
+    t.el.classList.remove('hint');
+    void t.el.offsetWidth;
+    t.el.classList.add('hint');
+    setTimeout(() => t.el.classList.remove('hint'), dur(CONFIG.ANIM.HINT));
+  }
+}
+function floatScore(cell, text) {
+  const el = document.createElement('div');
+  el.className = 'float-score';
+  el.textContent = text;
+  el.style.left = (cell.c * CELL + CELL * 0.5) + 'px';
+  el.style.top = (cell.r * CELL) + 'px';
+  boardEl.appendChild(el);
+  setTimeout(() => el.remove(), dur(950));
+}
+
+/* ---------- HUD / Top5 / 结算 ---------- */
+function updateHud() {
+  $('hud-score').textContent = score;
+  $('hud-max').textContent = maxTile;
+  const top = store.get(CONFIG.STORE_TOP, []);
+  $('hud-best').textContent = top.length ? top[0].s : '—';
+}
+function renderTop5() {
+  const list = store.get(CONFIG.STORE_TOP, []);
+  const ol = $('top5-list');
+  ol.innerHTML = '';
+  if (!list.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '暂无纪录 · 打完一局就会记在这里';
+    ol.appendChild(li);
+    return;
+  }
+  list.forEach((e, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="rk">' + (i + 1) + '</span><span class="sc">' + e.s + '</span><span class="dt">' + e.d + '</span>';
+    ol.appendChild(li);
+  });
+}
+function insertTop(s) {
+  if (s <= 0) return null;
+  const list = store.get(CONFIG.STORE_TOP, []);
+  const rank = list.filter(e => e.s >= s).length + 1;
+  if (rank > CONFIG.TOP_N) return null;
+  const d = new Date();
+  const pad = x => String(x).padStart(2, '0');
+  list.push({ s, d: (d.getMonth() + 1) + '-' + pad(d.getDate()) });
+  list.sort((a, b) => b.s - a.s);
+  store.set(CONFIG.STORE_TOP, list.slice(0, CONFIG.TOP_N));
+  renderTop5();
+  updateHud();
+  return rank;
+}
+function gameOver() {
+  over = true;
+  clearSave();                 // 死局不再续局：刷新后直接开新局
+  const rank = insertTop(score);
+  SFX.gameover();
+  if (rank === 1) setTimeout(() => SFX.record(), 500);
+  $('ov-score').textContent = score;
+  $('ov-stats').textContent = '最大方块 ' + maxTile + ' · 合并 ' + mergeCount + ' 次 · 最高 COMBO ' + (maxWave > 1 ? '×' + maxWave : '—');
+  $('ov-rank').textContent = rank ? ('进入 Top5 · 当前第 ' + rank + ' 名') : '本局未进 Top5';
+  $('ov-rank').className = 'ov-rank' + (rank ? ' hit' : '');
+  $('overlay').classList.remove('hidden');
+}
+
+/* ---------- 轻提示 ---------- */
+let toastTimer = null;
+function toast(msg) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), CONFIG.TOAST);
+}
+function agoText(ts) {
+  const m = Math.floor((Date.now() - ts) / 60000);
+  if (!(m >= 1)) return '刚刚';
+  if (m < 60) return m + ' 分钟前';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + ' 小时前';
+  return Math.floor(h / 24) + ' 天前';
+}
+
+/* ---------- 存档 / 续局 ----------
+ * 只在「一整回合彻底结束」这个稳定态写盘：动画中途（busy）的盘面是
+ * 半成品（已消块未补满 / 还留着三连），存了再恢复会得到错误局面。
+ * 写入点：每回合结束、新开局；死局结算时删除，避免恢复一局已死的盘。 */
+function saveGame() {
+  if (busy || over) return;
+  store.set(CONFIG.STORE_SAVE, encodeSave({ grid, score, maxTile, mergeCount, maxWave }));
+}
+function clearSave() { store.del(CONFIG.STORE_SAVE); }
+
+/* 把一份数值矩阵铺成棋盘（开局与续局共用） */
+function mountBoard(g) {
+  for (const row of tiles) for (const t of row) if (t) t.el.remove();
+  grid = g;
+  tiles = grid.map((row, r) => row.map((v, c) => makeTile(r, c, v)));
+}
+
+/* ---------- 开局 ---------- */
+function newGame() {
+  mountBoard(genBoard());
+  score = 0; mergeCount = 0; maxWave = 0;
+  maxTile = Math.max(...grid.flat());
+  busy = false; over = false; selected = null;
+  $('overlay').classList.add('hidden');
+  updateHud();
+  renderTop5();
+  layout();
+  saveGame();                  // 新局立即落盘：刷新后接着打的是这一局
+}
+
+/* 启动续局：存档合法就直接回到上次局面，非法/过期则静默丢弃 */
+function restoreGame() {
+  const s = decodeSave(store.get(CONFIG.STORE_SAVE, null));
+  if (!s) { store.del(CONFIG.STORE_SAVE); return false; }
+  mountBoard(s.grid);
+  score = s.score;
+  mergeCount = s.mergeCount;
+  maxWave = s.maxWave;
+  maxTile = Math.max(s.maxTile, ...s.grid.flat());
+  busy = false; over = false; selected = null;
+  $('overlay').classList.add('hidden');
+  updateHud();
+  renderTop5();
+  layout();
+  toast('已恢复上局 · ' + score + ' 分' + (s.ts ? ' · ' + agoText(s.ts) : ''));
+  return true;
+}
+
+/* ---------- 按钮 ---------- */
+$('btn-restart').addEventListener('click', () => { if (!busy || over) newGame(); });
+$('btn-hint').addEventListener('click', showHint);
+$('btn-again').addEventListener('click', newGame);
+$('btn-mute').addEventListener('click', () => {
+  SFX.muted = !SFX.muted;
+  store.set(CONFIG.STORE_MUTE, SFX.muted);
+  updateMuteBtn();
+  if (!SFX.muted) SFX.swap();
+});
+function updateMuteBtn() { $('btn-mute').textContent = SFX.muted ? '声音：关' : '声音：开'; }
+
+/* 倍速档位：×1 / ×2 / ×3，只影响动画节奏，不改任何数值与判定 */
+$('hud-speed').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-spd]');
+  if (!btn) return;
+  const next = +btn.dataset.spd;
+  if (CONFIG.SPEED.indexOf(next) < 0 || next === speed) return;
+  speed = next;
+  store.set(CONFIG.STORE_SPEED, speed);
+  applySpeed();
+  updateSpeedUi();
+  SFX.hint();
+});
+function updateSpeedUi() {
+  for (const b of $('hud-speed').querySelectorAll('button')) {
+    b.classList.toggle('on', +b.dataset.spd === speed);
+  }
+}
+
+/* ---------- 启动 ---------- */
+$('hud-ver').textContent = 'v' + CONFIG.VER;
+document.title = CONFIG.NAME;
+updateMuteBtn();
+applySpeed();
+updateSpeedUi();
+if (!restoreGame()) newGame();   // 有存档就续局，没有才开新局
+window.addEventListener('resize', layout);
+})();
+
+</script>
+</body>
+</html>
